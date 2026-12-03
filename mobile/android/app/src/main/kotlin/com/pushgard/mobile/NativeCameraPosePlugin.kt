@@ -41,7 +41,7 @@ class NativeCameraPosePlugin :
     private var eventChannel: EventChannel? = null
     private var eventSink: EventChannel.EventSink? = null
 
-    private var textureEntry: TextureRegistry.SurfaceTextureEntry? = null
+    private var surfaceProducer: TextureRegistry.SurfaceProducer? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraExecutor: ExecutorService? = null
     private var poseDetector: PoseDetector? = null
@@ -165,16 +165,15 @@ class NativeCameraPosePlugin :
         stopCamera()
         val sessionId = ++cameraSessionId
 
-        val textureEntry = textureRegistry.createSurfaceTexture()
-        this.textureEntry = textureEntry
-        val surfaceTexture = textureEntry.surfaceTexture()
+        val producer = textureRegistry.createSurfaceProducer()
+        this.surfaceProducer = producer
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             if (sessionId != cameraSessionId) {
                 // Camera was stopped or restarted while ProcessCameraProvider was initializing.
                 try {
-                    textureEntry.release()
+                    producer.release()
                 } catch (_: Throwable) {}
                 mainHandler.post { result.success(null) }
                 return@addListener
@@ -189,7 +188,7 @@ class NativeCameraPosePlugin :
                     else -> Size(480, 640)
                 }
 
-                surfaceTexture.setDefaultBufferSize(targetResolution.width, targetResolution.height)
+                producer.setSize(targetResolution.width, targetResolution.height)
 
                 val preview = Preview.Builder()
                     .setTargetResolution(targetResolution)
@@ -200,14 +199,15 @@ class NativeCameraPosePlugin :
                         request.willNotProvideSurface()
                         return@setSurfaceProvider
                     }
-                    // Match CameraX's negotiated surface resolution to prevent Mali/Adreno blank frames.
-                    surfaceTexture.setDefaultBufferSize(
+                    // Use Flutter's Impeller-compatible SurfaceProducer so live camera frames
+                    // render cleanly on Vulkan and OpenGLES Android devices.
+                    producer.setSize(
                         request.resolution.width,
                         request.resolution.height
                     )
-                    val surface = Surface(surfaceTexture)
+                    val surface = producer.surface
                     request.provideSurface(surface, ContextCompat.getMainExecutor(context)) {
-                        surface.release()
+                        // Surface lifecycle is owned by SurfaceProducer; do not release here.
                     }
                 }
 
@@ -276,7 +276,7 @@ class NativeCameraPosePlugin :
                 provider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
 
                 val reply = mapOf(
-                    "textureId" to textureEntry.id(),
+                    "textureId" to producer.id(),
                     "width" to targetResolution.width,
                     "height" to targetResolution.height
                 )
@@ -372,8 +372,8 @@ class NativeCameraPosePlugin :
             cameraProvider?.unbindAll()
         } catch (_: Throwable) {}
         try {
-            textureEntry?.release()
-            textureEntry = null
+            surfaceProducer?.release()
+            surfaceProducer = null
         } catch (_: Throwable) {}
     }
 }
