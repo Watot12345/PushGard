@@ -9,7 +9,9 @@ import '../../../core/widgets/rank_badge.dart';
 import '../../match/screens/framing_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({super.key});
+  final PushgardApiClient? apiClient;
+
+  const HistoryScreen({super.key, this.apiClient});
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -20,6 +22,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   String _leaderboardType = 'ego'; // 'ego' | 'ko' | 'reps'
   LeaderboardResponse? _liveLeaderboard;
   bool _loadingBoard = false;
+  bool _isOffline = false;
+
+  PushgardApiClient get _api => widget.apiClient ?? PushgardApiClient.instance;
 
   @override
   void initState() {
@@ -31,12 +36,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (_loadingBoard) return;
     setState(() => _loadingBoard = true);
     try {
-      final res = await PushgardApiClient.instance.fetchLeaderboard(
+      final res = await _api.fetchLeaderboard(
         type: _leaderboardType,
+        includeProvisional: true,
       );
       if (mounted) {
         setState(() {
           _liveLeaderboard = res;
+          _isOffline = false;
           _loadingBoard = false;
         });
       }
@@ -45,6 +52,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (mounted) {
         setState(() {
           _liveLeaderboard = null;
+          _isOffline = true;
           _loadingBoard = false;
         });
       }
@@ -431,6 +439,42 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
           ],
         ),
+        if (live == null && !_loadingBoard) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _isOffline
+                    ? AppColors.coralFix.withValues(alpha: 0.45)
+                    : Colors.white10,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 14,
+                  color: _isOffline ? AppColors.coralFix : AppColors.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'OFFLINE · LOCAL PROFILE',
+                    style: AppTypography.telemetryCode(
+                      color:
+                          _isOffline ? AppColors.coralFix : AppColors.textMuted,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Expanded(
           child: ListView.separated(

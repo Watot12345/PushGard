@@ -65,6 +65,13 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
   int? _serverMatchId;
   String? _serverNonce;
 
+  static int _sessionSequence = 0;
+
+  static String _nextSessionId(String prefix) {
+    _sessionSequence++;
+    return '$prefix-${DateTime.now().microsecondsSinceEpoch}-$_sessionSequence';
+  }
+
   PushgardApiClient get _api => widget.apiClient ?? PushgardApiClient.instance;
 
   @override
@@ -73,8 +80,8 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
     _battleSecondsRemaining =
         ThresholdsConfig.instance.battleTimerSeconds.toDouble();
     _recordBuilder = AttemptRecordBuilder(
-      attemptId: '01931ea4-82a1-7d12-9c94-1a80d418bc22',
-      matchId: widget.isBattle ? '01931ea4-82a1-7d12-9c94-1a80d418bc23' : null,
+      attemptId: _nextSessionId('pg-att'),
+      matchId: widget.isBattle ? _nextSessionId('pg-mat') : null,
       nonce: 'local-session-nonce',
       bodySideSelected: widget.initialBodySide,
     );
@@ -188,6 +195,9 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
   }
 
   @visibleForTesting
+  String get attemptIdForTesting => _recordBuilder.attemptId;
+
+  @visibleForTesting
   void injectPoseFrameForTesting(PoseFrame frame) => _onPoseFrame(frame);
 
   @visibleForTesting
@@ -233,12 +243,6 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
       if (_battleSecondsRemaining > 0.2) {
         setState(() {
           _battleSecondsRemaining -= 0.2;
-
-          final tick = (_battleSecondsRemaining * 5).toInt();
-          if (widget.isBattle && _isCameraReady && tick % 16 == 0) {
-            _rivalReps++;
-            _checkKnockoutCondition();
-          }
         });
       } else {
         timer.cancel();

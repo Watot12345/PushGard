@@ -159,6 +159,55 @@ class ArenaFlowTest extends TestCase
         $this->assertSame('TITAN_PRO', $koRes->json('leaderboard.0.handle'));
     }
 
+    public function test_public_leaderboard_allows_unauthenticated_read_with_provisional_and_preserves_bearer_my_rank(): void
+    {
+        $veteran = User::factory()->create([
+            'handle' => 'VETERAN_ONE',
+            'ego_rating' => 1450,
+            'completed_matches' => 12,
+            'wins' => 9,
+        ]);
+
+        User::factory()->create([
+            'handle' => 'DAY_ONE_ROOKIE',
+            'ego_rating' => 1600,
+            'completed_matches' => 1,
+            'wins' => 1,
+        ]);
+
+        User::factory()->create([
+            'handle' => 'FLAGGED_CHEATER',
+            'ego_rating' => 2500,
+            'completed_matches' => 20,
+            'is_flagged' => true,
+        ]);
+
+        // 1. Unauthenticated caller can read global leaderboard with provisional players, excludes flagged, my_rank is null
+        $publicRes = $this->getJson('/api/leaderboards?type=ego&include_provisional=1')
+            ->assertOk();
+
+        $this->assertSame(['DAY_ONE_ROOKIE', 'VETERAN_ONE'], array_column($publicRes->json('leaderboard'), 'handle'));
+        $this->assertNull($publicRes->json('my_rank'));
+        $this->assertSame(0, $publicRes->json('min_matches_required'));
+
+        // 2. Authenticated Sanctum bearer token caller still gets my_rank on default EGO leaderboard
+        $token = $veteran->createToken('test-device')->plainTextToken;
+        $authDefaultRes = $this->withToken($token)
+            ->getJson('/api/leaderboards?type=ego')
+            ->assertOk();
+
+        $this->assertSame(['VETERAN_ONE'], array_column($authDefaultRes->json('leaderboard'), 'handle'));
+        $this->assertSame(1, $authDefaultRes->json('my_rank'));
+
+        // 3. Authenticated Sanctum bearer token caller with include_provisional=1 gets rank among all unflagged players
+        $authProvRes = $this->withToken($token)
+            ->getJson('/api/leaderboards?type=ego&include_provisional=1')
+            ->assertOk();
+
+        $this->assertSame(['DAY_ONE_ROOKIE', 'VETERAN_ONE'], array_column($authProvRes->json('leaderboard'), 'handle'));
+        $this->assertSame(2, $authProvRes->json('my_rank'));
+    }
+
     public function test_guest_mode_and_social_oauth_create_real_db_players(): void
     {
         // Guest creates a real DB user with a unique generated handle + warning

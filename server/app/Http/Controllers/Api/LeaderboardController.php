@@ -46,7 +46,7 @@ class LeaderboardController extends Controller
         });
 
         /** @var User|null $me */
-        $me = $request->user();
+        $me = $request->user('sanctum');
         $myRank = null;
         if ($me && !$me->is_flagged) {
             if ($type !== 'ego' || $me->completed_matches >= $minMatches) {

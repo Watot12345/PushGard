@@ -240,4 +240,82 @@ void main() {
       expect(find.text('Standby · Live Camera Sensor Ready'), findsNothing);
     },
   );
+
+  testWidgets(
+    '6. FramingScreen displays diagnostic warning and RETRY CAMERA if no pose frames arrive within 3s',
+    (WidgetTester tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(cameraChannel, (MethodCall call) async {
+        if (call.method == 'startCamera') {
+          return {'textureId': 55, 'width': 480, 'height': 640};
+        }
+        return null;
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(home: FramingScreen(isBattle: true)),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially camera texture is mounted and no warning yet
+      expect(find.byType(Texture), findsOneWidget);
+      expect(find.textContaining('No camera frames yet'), findsNothing);
+
+      // Advance 3 seconds with no pose frames arriving
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+
+      expect(find.textContaining('No camera frames yet'), findsOneWidget);
+      expect(find.text('RETRY CAMERA'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    '7. FramingScreen displays LIVE status pill and hides no-frames warning when a PoseFrame arrives',
+    (WidgetTester tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(cameraChannel, (MethodCall call) async {
+        if (call.method == 'startCamera') {
+          return {'textureId': 56, 'width': 480, 'height': 640};
+        }
+        return null;
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(home: FramingScreen(isBattle: true)),
+      );
+      await tester.pumpAndSettle();
+
+      // Trigger the 3-second no-frames warning first
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.textContaining('No camera frames yet'), findsOneWidget);
+
+      // Deliver a live PoseFrame
+      final state = tester.state<FramingScreenState>(
+        find.byType(FramingScreen),
+      );
+      state.evaluateFramingForTesting(
+        PoseFrame(
+          timestampMs: 2000,
+          inferenceMs: 12,
+          rotation: 0,
+          imageWidth: 480,
+          imageHeight: 640,
+          landmarks: {
+            'RIGHT_SHOULDER': [380, 300, 0, 0.95],
+            'RIGHT_ELBOW': [360, 380, 0, 0.95],
+            'RIGHT_WRIST': [360, 450, 0, 0.95],
+            'RIGHT_HIP': [240, 310, 0, 0.95],
+            'RIGHT_KNEE': [150, 320, 0, 0.95],
+            'RIGHT_ANKLE': [80, 330, 0, 0.95],
+          },
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('LIVE · 12ms'), findsOneWidget);
+      expect(find.textContaining('No camera frames yet'), findsNothing);
+    },
+  );
 }

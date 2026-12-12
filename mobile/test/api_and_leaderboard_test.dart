@@ -135,8 +135,8 @@ void main() {
     });
   });
 
-  group('AuthScreen (Manual, Social OAuth, Guest Mode)', () {
-    testWidgets('shows all auth choices and creates unique guest DB user with warning', (
+  group('AuthScreen (Manual Register/Sign In & Guest Mode)', () {
+    testWidgets('shows manual register/sign-in and guest mode without insecure OAuth buttons', (
       tester,
     ) async {
       final mockHttp = MockClient((request) async {
@@ -169,9 +169,19 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: AuthScreen(apiClient: client)));
       await tester.pumpAndSettle();
 
+      // Manual Register / Sign In controls
+      expect(find.text('REGISTER'), findsOneWidget);
+      expect(find.text('SIGN IN'), findsOneWidget);
       expect(find.text('CREATE ACCOUNT'), findsOneWidget);
-      expect(find.text('CONTINUE WITH GMAIL / GOOGLE'), findsOneWidget);
-      expect(find.text('CONTINUE WITH FACEBOOK'), findsOneWidget);
+
+      // Insecure manual-email OAuth buttons must NOT be rendered
+      expect(find.textContaining('GMAIL'), findsNothing);
+      expect(find.textContaining('GOOGLE'), findsNothing);
+      expect(find.textContaining('FACEBOOK'), findsNothing);
+      expect(find.text('CONTINUE WITH GMAIL / GOOGLE'), findsNothing);
+      expect(find.text('CONTINUE WITH FACEBOOK'), findsNothing);
+
+      // Guest Mode control with explicit DB no-recovery warning
       expect(find.text('PLAY AS GUEST (NO BACKUP RECOVERY)'), findsOneWidget);
 
       await tester.ensureVisible(find.text('PLAY AS GUEST (NO BACKUP RECOVERY)'));

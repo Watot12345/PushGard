@@ -12,6 +12,8 @@ Route::post('/auth/login', [AuthController::class, 'login']);
 Route::post('/auth/guest', [AuthController::class, 'guest']);
 Route::post('/auth/oauth', [AuthController::class, 'oauth']);
 
+Route::get('/leaderboards', [LeaderboardController::class, 'index']);
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/profile', [AuthController::class, 'profile']);
 
@@ -19,6 +21,4 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/matches', [MatchController::class, 'store']);
     Route::post('/matches/{match}/start', [MatchController::class, 'start']);
     Route::post('/matches/{match}/submit', [MatchController::class, 'submit']);
-
-    Route::get('/leaderboards', [LeaderboardController::class, 'index']);
 });

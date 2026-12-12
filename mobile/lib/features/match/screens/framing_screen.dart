@@ -30,6 +30,8 @@ class FramingScreenState extends State<FramingScreen> {
   String _lensFacing = 'back';
   PoseFrame? _lastFrame;
   StreamSubscription? _subscription;
+  Timer? _frameWatchdogTimer;
+  bool _noFramesDetected = false;
 
   bool _bodyInFrame = true;
   bool _sideOnOrientation = true;
@@ -49,11 +51,29 @@ class FramingScreenState extends State<FramingScreen> {
     }
   }
 
+  void _cancelFrameWatchdog() {
+    _frameWatchdogTimer?.cancel();
+    _frameWatchdogTimer = null;
+  }
+
+  void _startFrameWatchdog() {
+    _cancelFrameWatchdog();
+    if (_lastFrame != null) return;
+    _frameWatchdogTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted || _lastFrame != null) return;
+      setState(() {
+        _noFramesDetected = true;
+      });
+    });
+  }
+
   Future<void> _startCalibration() async {
+    _cancelFrameWatchdog();
     if (mounted) {
       setState(() {
         _cameraError = null;
         _permissionPermanentlyDenied = false;
+        _noFramesDetected = false;
       });
     }
 
@@ -63,6 +83,7 @@ class FramingScreenState extends State<FramingScreen> {
       if (!status.isGranted) {
         setState(() {
           _isCameraReady = false;
+          _noFramesDetected = false;
           _permissionPermanentlyDenied = status.isPermanentlyDenied;
           _cameraError = status.isPermanentlyDenied
               ? 'Camera permission permanently denied. Enable it in App Settings.'
@@ -90,10 +111,15 @@ class FramingScreenState extends State<FramingScreen> {
         setState(() {
           _isCameraReady = true;
           _cameraError = null;
+          _noFramesDetected = false;
         });
+        if (_lastFrame == null) {
+          _startFrameWatchdog();
+        }
       } else {
         setState(() {
           _isCameraReady = false;
+          _noFramesDetected = false;
           _cameraError =
               'Live camera tracking requires the Android APK. Download the latest release to train with live form checks.';
         });
@@ -111,16 +137,19 @@ class FramingScreenState extends State<FramingScreen> {
       }
       setState(() {
         _isCameraReady = false;
+        _noFramesDetected = false;
         _cameraError = message;
       });
     }
   }
 
   Future<void> _toggleCameraLens() async {
+    _cancelFrameWatchdog();
     setState(() {
       _lensFacing = _lensFacing == 'back' ? 'front' : 'back';
       _isCameraReady = false;
       _lastFrame = null;
+      _noFramesDetected = false;
     });
     _cancelPoseSubscription();
     await _cameraController.stopCamera();
@@ -129,6 +158,7 @@ class FramingScreenState extends State<FramingScreen> {
 
   void _startBattleCountdown() {
     _handedOffToBattle = true;
+    _cancelFrameWatchdog();
     _cancelPoseSubscription();
     // Enqueue stopCamera on the FIFO MethodChannel BEFORE BattleActiveScreen starts its camera,
     // and prevent dispose() from stopping BattleActiveScreen's camera after transition.
@@ -145,6 +175,7 @@ class FramingScreenState extends State<FramingScreen> {
 
   void _evaluateFraming(PoseFrame frame) {
     if (!mounted) return;
+    _cancelFrameWatchdog();
 
     final landmarks = frame.landmarks;
     final keys = ['SHOULDER', 'ELBOW', 'WRIST', 'HIP', 'KNEE', 'ANKLE'];
@@ -182,6 +213,7 @@ class FramingScreenState extends State<FramingScreen> {
 
     setState(() {
       _lastFrame = frame;
+      _noFramesDetected = false;
       _bodyInFrame = allInBounds;
       _sideOnOrientation = isProne;
       _lightingPassed = activeMinConf >= 0.60;
@@ -209,6 +241,7 @@ class FramingScreenState extends State<FramingScreen> {
 
   @override
   void dispose() {
+    _cancelFrameWatchdog();
     _subscription?.cancel();
     if (!_handedOffToBattle) {
       _cameraController.stopCamera();
@@ -336,6 +369,89 @@ class FramingScreenState extends State<FramingScreen> {
                                         ],
                                       ),
                                     ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (_isCameraReady &&
+                              _noFramesDetected &&
+                              _lastFrame == null)
+                            Center(
+                              child: Container(
+                                margin:
+                                    const EdgeInsets.symmetric(horizontal: 20),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.background
+                                      .withValues(alpha: 0.84),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.coralFix
+                                        .withValues(alpha: 0.6),
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'No camera frames yet — tap Retry or Flip',
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.body(
+                                        color: AppColors.coralFix,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextButton(
+                                      onPressed: _startCalibration,
+                                      child: Text(
+                                        'RETRY CAMERA',
+                                        style: AppTypography.telemetryCode(
+                                          color: AppColors.volt,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (_lastFrame != null)
+                            Positioned(
+                              top: 10,
+                              left: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.background
+                                      .withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: const BoxDecoration(
+                                        color: AppColors.volt,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'LIVE · ${_lastFrame!.inferenceMs}ms',
+                                      style: AppTypography.telemetryCode(
+                                        color: AppColors.volt,
+                                        fontSize: 11,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),

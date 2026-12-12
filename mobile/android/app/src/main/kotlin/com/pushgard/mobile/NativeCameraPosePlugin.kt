@@ -167,6 +167,36 @@ class NativeCameraPosePlugin :
 
         val producer = textureRegistry.createSurfaceProducer()
         this.surfaceProducer = producer
+        producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
+            override fun onSurfaceAvailable() {
+                android.util.Log.i(
+                    "PushGard",
+                    "SurfaceProducer available (session=$sessionId, textureId=${producer.id()})"
+                )
+            }
+
+            override fun onSurfaceCleanup() {
+                android.util.Log.w(
+                    "PushGard",
+                    "SurfaceProducer cleanup triggered (session=$sessionId, textureId=${producer.id()})"
+                )
+                if (sessionId == cameraSessionId) {
+                    mainHandler.post {
+                        if (sessionId == cameraSessionId) {
+                            try {
+                                cameraProvider?.unbindAll()
+                            } catch (t: Throwable) {
+                                android.util.Log.w(
+                                    "PushGard",
+                                    "unbindAll during surface cleanup failed",
+                                    t
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        })
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
@@ -372,6 +402,7 @@ class NativeCameraPosePlugin :
             cameraProvider?.unbindAll()
         } catch (_: Throwable) {}
         try {
+            surfaceProducer?.setCallback(null)
             surfaceProducer?.release()
             surfaceProducer = null
         } catch (_: Throwable) {}

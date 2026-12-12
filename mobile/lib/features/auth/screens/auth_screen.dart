@@ -127,101 +127,6 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _submitSocial(String provider) async {
-    final emailCtrl = TextEditingController();
-    final handleCtrl = TextEditingController();
-
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(
-          provider == 'google' ? 'CONTINUE WITH GMAIL' : 'CONTINUE WITH FACEBOOK',
-          style: AppTypography.cardHeadline(color: Colors.white),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Link your ${provider == 'google' ? 'Google / Gmail' : 'Facebook'} identity to keep a recoverable EGO profile.',
-              style: AppTypography.body(
-                color: AppColors.textSecondary,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                labelText: provider == 'google' ? 'Gmail address' : 'Account email',
-                labelStyle: const TextStyle(color: AppColors.textMuted),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: handleCtrl,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(
-                labelText: 'Arena Handle (optional)',
-                labelStyle: TextStyle(color: AppColors.textMuted),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('CANCEL'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.volt,
-              foregroundColor: AppColors.background,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('CONTINUE'),
-          ),
-        ],
-      ),
-    );
-
-    if (submitted != true) return;
-    final email = emailCtrl.text.trim();
-    if (email.isEmpty) {
-      setState(() => _errorText = 'Please enter your email to continue.');
-      return;
-    }
-
-    setState(() {
-      _submitting = true;
-      _errorText = null;
-    });
-
-    try {
-      final res = await _client.oauthSignIn(
-        provider: provider,
-        providerId: '${provider}_${email.toLowerCase()}',
-        email: email,
-        handle: handleCtrl.text.trim().isNotEmpty ? handleCtrl.text.trim() : null,
-      );
-      final player = res['player'] as Map<String, dynamic>?;
-      if (player != null) {
-        PlayerSessionStore.instance.applyAuthenticatedPlayer(player);
-      }
-      if (mounted) Navigator.of(context).pop(true);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorText = e.toString().replaceFirst('Exception: ', '');
-          _submitting = false;
-        });
-      }
-    }
-  }
-
   InputDecoration _fieldDecoration(String label) {
     return InputDecoration(
       labelText: label,
@@ -330,7 +235,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
-                      'OR CONTINUE WITH',
+                      'OR',
                       style: AppTypography.telemetryCode(
                         color: AppColors.textMuted,
                         fontSize: 11,
@@ -341,23 +246,6 @@ class _AuthScreenState extends State<AuthScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-
-              PushGardButton(
-                text: 'CONTINUE WITH GMAIL / GOOGLE',
-                icon: Icons.mail_outline_rounded,
-                variant: ButtonVariant.secondary,
-                height: 52,
-                onPressed: _submitting ? null : () => _submitSocial('google'),
-              ),
-              const SizedBox(height: 10),
-              PushGardButton(
-                text: 'CONTINUE WITH FACEBOOK',
-                icon: Icons.public_rounded,
-                variant: ButtonVariant.secondary,
-                height: 52,
-                onPressed: _submitting ? null : () => _submitSocial('facebook'),
-              ),
-              const SizedBox(height: 18),
 
               // Guest Mode with explicit no-backup warning
               OutlinedButton.icon(
