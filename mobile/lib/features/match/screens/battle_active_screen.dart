@@ -19,6 +19,8 @@ class BattleActiveScreen extends StatefulWidget {
   final bool isBattle;
   final BodySide initialBodySide;
   final String initialLensFacing;
+  final int initialCountdownSeconds;
+  final int? serverMatchId;
   final PushgardApiClient? apiClient;
 
   const BattleActiveScreen({
@@ -26,6 +28,8 @@ class BattleActiveScreen extends StatefulWidget {
     this.isBattle = true,
     this.initialBodySide = BodySide.right,
     this.initialLensFacing = 'back',
+    this.initialCountdownSeconds = 3,
+    this.serverMatchId,
     this.apiClient,
   });
 
@@ -42,15 +46,16 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
   PoseFrame? _lastFrame;
   int? _attemptStartMonoMs;
 
-  int _countdownSeconds = 3;
+  late int _countdownSeconds;
   bool _isCountdownActive = true;
   Timer? _countdownTimer;
 
   late double _battleSecondsRemaining;
+  bool _tenSecondCuePlayed = false;
   Timer? _sessionTimer;
 
   int _validReps = 0;
-  int _rivalReps = 0;
+  final int _rivalReps = 0;
   int _comboStreak = 0;
   int _maxComboStreak = 0;
 
@@ -77,6 +82,7 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
   @override
   void initState() {
     super.initState();
+    _countdownSeconds = widget.initialCountdownSeconds;
     _battleSecondsRemaining =
         ThresholdsConfig.instance.battleTimerSeconds.toDouble();
     _recordBuilder = AttemptRecordBuilder(
@@ -92,8 +98,11 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
   Future<void> _initBattleSession() async {
     if (_api.isAuthenticated && widget.isBattle) {
       try {
-        final matchRes = await _api.createMatch();
-        final matchId = (matchRes['match']?['id'] as num?)?.toInt();
+        int? matchId = widget.serverMatchId;
+        if (matchId == null) {
+          final matchRes = await _api.createMatch();
+          matchId = (matchRes['match']?['id'] as num?)?.toInt();
+        }
         if (matchId != null) {
           final startRes = await _api.startMatch(matchId);
           _serverMatchId = matchId;
@@ -244,6 +253,10 @@ class BattleActiveScreenState extends State<BattleActiveScreen> {
         setState(() {
           _battleSecondsRemaining -= 0.2;
         });
+        if (_battleSecondsRemaining <= 10.0 && !_tenSecondCuePlayed) {
+          _tenSecondCuePlayed = true;
+          SoundCueService.instance.playCountdownTick();
+        }
       } else {
         timer.cancel();
         _finishBattle(isKnockout: false, isForfeit: false);

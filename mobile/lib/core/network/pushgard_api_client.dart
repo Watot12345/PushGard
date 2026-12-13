@@ -194,6 +194,21 @@ class PushgardApiClient {
     throw Exception(body['message'] ?? 'Create match failed (${res.statusCode})');
   }
 
+  Future<Map<String, dynamic>> joinMatchByCode(String inviteCode) async {
+    final res = await _http.post(
+      Uri.parse('$baseUrl/matches/join'),
+      headers: _headers(),
+      body: jsonEncode({
+        'invite_code': inviteCode.trim().toUpperCase(),
+      }),
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return body;
+    }
+    throw Exception(body['message'] ?? 'Join match failed (${res.statusCode})');
+  }
+
   Future<Map<String, dynamic>> startMatch(int matchId) async {
     final res = await _http.post(
       Uri.parse('$baseUrl/matches/$matchId/start'),

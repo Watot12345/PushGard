@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../../../core/config/thresholds_config.dart';
+import '../../../core/network/pushgard_api_client.dart';
 import '../../../core/state/player_session_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -13,13 +15,18 @@ import '../../match/screens/framing_screen.dart';
 class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenSpike;
 
-  const HomeScreen({super.key, this.onOpenSpike});
+  /// Optional API client (tests inject a mock); defaults to the shared instance.
+  final PushgardApiClient? apiClient;
+
+  const HomeScreen({super.key, this.onOpenSpike, this.apiClient});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  PushgardApiClient get _api => widget.apiClient ?? PushgardApiClient.instance;
+
   void _showRankLadderSheet(BuildContext context, int egoRating) {
     final tiers = [
       (name: 'GOD OF WAR', range: '1,900+ EGO', min: 1900, max: 99999),
@@ -80,7 +87,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               t.name,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.bodyBold(
-                                color: isCurrent ? AppColors.volt : Colors.white,
+                                color: isCurrent
+                                    ? AppColors.volt
+                                    : Colors.white,
                                 fontSize: 14,
                               ),
                             ),
@@ -176,6 +185,215 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showInviteCodeSheet(BuildContext context) {
+    var isJoining = false;
+    var isCreating = false;
+    String? errorMessage;
+    String? createdCode;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => _SheetTextControllerOwner(
+        builder: (codeController) => StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            Future<void> handleJoin() async {
+              final code = codeController.text.trim().toUpperCase();
+              if (code.isEmpty) {
+                setSheetState(() {
+                  errorMessage = 'Enter a match code (e.g. PG-7K4M).';
+                });
+                return;
+              }
+              setSheetState(() {
+                isJoining = true;
+                errorMessage = null;
+              });
+              try {
+                final res = await _api.joinMatchByCode(code);
+                final matchObj = res['match'] as Map<String, dynamic>?;
+                final joinedMatchId = (matchObj?['id'] as num?)?.toInt();
+                if (!sheetContext.mounted || !context.mounted) return;
+                Navigator.of(sheetContext).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => FramingScreen(
+                      isBattle: true,
+                      serverMatchId: joinedMatchId,
+                    ),
+                  ),
+                );
+              } catch (e) {
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  isJoining = false;
+                  errorMessage = e.toString().replaceFirst('Exception: ', '');
+                });
+              }
+            }
+
+            Future<void> handleCreateCode() async {
+              setSheetState(() {
+                isCreating = true;
+                errorMessage = null;
+                createdCode = null;
+              });
+              try {
+                final res = await _api.createMatch();
+                final matchObj = res['match'] as Map<String, dynamic>?;
+                final code = (res['invite_code'] ?? matchObj?['invite_code'])
+                    ?.toString()
+                    .trim()
+                    .toUpperCase();
+                if (code == null || code.isEmpty) {
+                  throw Exception('Server did not return an invite code.');
+                }
+                await Clipboard.setData(ClipboardData(text: code));
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  isCreating = false;
+                  createdCode = code;
+                  codeController.text = code;
+                });
+              } catch (e) {
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  isCreating = false;
+                  errorMessage = e.toString().replaceFirst('Exception: ', '');
+                });
+              }
+            }
+
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  22,
+                  18,
+                  22,
+                  24 + MediaQuery.viewInsetsOf(sheetContext).bottom,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'JOIN GYM MATE CHALLENGE',
+                      style: AppTypography.trackedLabel(
+                        color: AppColors.volt,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Enter a 6-character code or generate one to challenge your gym mate.',
+                      style: AppTypography.body(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: codeController,
+                      textCapitalization: TextCapitalization.characters,
+                      style: AppTypography.telemetryCode(
+                        color: Colors.white,
+                        fontSize: 16,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'PG-7K4M',
+                        hintStyle: AppTypography.telemetryCode(
+                          color: AppColors.textMuted,
+                          fontSize: 16,
+                        ),
+                        filled: true,
+                        fillColor: AppColors.background,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(
+                            color: AppColors.volt,
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (createdCode != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.volt.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          'CODE COPIED: $createdCode',
+                          style: AppTypography.telemetryCode(
+                            color: AppColors.volt,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        errorMessage!,
+                        style: AppTypography.body(
+                          color: AppColors.coralFix,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    PushGardButton(
+                      text: 'JOIN MATCH',
+                      icon: Icons.bolt_rounded,
+                      variant: ButtonVariant.primary,
+                      height: 50,
+                      isLoading: isJoining,
+                      onPressed: isCreating ? null : handleJoin,
+                    ),
+                    const SizedBox(height: 10),
+                    PushGardButton(
+                      text: 'CREATE CODE',
+                      icon: Icons.copy_rounded,
+                      variant: ButtonVariant.outline,
+                      height: 46,
+                      isLoading: isCreating,
+                      onPressed: isJoining ? null : handleCreateCode,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -334,8 +552,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     koWins: store.koWins,
                     lifetimeValidReps: store.lifetimeValidReps,
                     weeklyDelta: store.weeklyEgoDelta,
-                    onTap: () =>
-                        _showRankLadderSheet(context, store.egoRating),
+                    onTap: () => _showRankLadderSheet(context, store.egoRating),
                   ),
 
                   const SizedBox(height: 18),
@@ -370,9 +587,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   _buildChallengeCard(
                     context: context,
                     opponent: 'No active challenges yet',
-                    subtitle:
-                        'Start a 60s battle to post your first verified set and earn EGO.',
+                    subtitle: 'Start a 60s battle to post your first verified set and earn EGO.',
                     isActionable: true,
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  PushGardButton(
+                    text: 'JOIN BY CODE',
+                    icon: Icons.tag_rounded,
+                    variant: ButtonVariant.outline,
+                    height: 46,
+                    onPressed: () => _showInviteCodeSheet(context),
                   ),
 
                   const SizedBox(height: 22),
@@ -478,9 +704,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 child: Text(
                   'GO',
-                  style: AppTypography.cardHeadline(
-                    color: AppColors.background,
-                  ).copyWith(fontSize: 16, letterSpacing: 1.2),
+                  style: AppTypography.cardHeadline(color: AppColors.background)
+                      .copyWith(fontSize: 16, letterSpacing: 1.2),
                 ),
               ),
             ),
@@ -499,4 +724,30 @@ class _HomeScreenState extends State<HomeScreen> {
     if (onCardTap == null) return card;
     return GestureDetector(onTap: onCardTap, child: card);
   }
+}
+
+/// Owns a [TextEditingController] for a modal sheet and disposes it only when
+/// the sheet's widget tree is fully removed (after the exit animation), not
+/// when the route is popped — the closing animation still rebuilds the field.
+class _SheetTextControllerOwner extends StatefulWidget {
+  final Widget Function(TextEditingController controller) builder;
+
+  const _SheetTextControllerOwner({required this.builder});
+
+  @override
+  State<_SheetTextControllerOwner> createState() =>
+      _SheetTextControllerOwnerState();
+}
+
+class _SheetTextControllerOwnerState extends State<_SheetTextControllerOwner> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_controller);
 }

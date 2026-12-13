@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/pushgard_button.dart';
@@ -14,8 +16,9 @@ import 'battle_active_screen.dart';
 /// Whole body visible / Side-on view / Lighting status pills, and privacy notice.
 class FramingScreen extends StatefulWidget {
   final bool isBattle;
+  final int? serverMatchId;
 
-  const FramingScreen({super.key, this.isBattle = true});
+  const FramingScreen({super.key, this.isBattle = true, this.serverMatchId});
 
   @override
   State<FramingScreen> createState() => FramingScreenState();
@@ -36,6 +39,10 @@ class FramingScreenState extends State<FramingScreen> {
   bool _bodyInFrame = true;
   bool _sideOnOrientation = true;
   bool _lightingPassed = true;
+
+  int _countdownSeconds = 3;
+  bool _autoStartEnabled = false;
+  int? _plankHoldStartMs;
 
   @override
   void initState() {
@@ -120,16 +127,14 @@ class FramingScreenState extends State<FramingScreen> {
         setState(() {
           _isCameraReady = false;
           _noFramesDetected = false;
-          _cameraError =
-              'Live camera tracking requires the Android APK. Download the latest release to train with live form checks.';
+          _cameraError = 'Live camera tracking requires the Android APK. Download the latest release to train with live form checks.';
         });
       }
     } catch (e) {
       if (!mounted) return;
       final String message;
       if (e is MissingPluginException) {
-        message =
-            'Live camera tracking requires the Android APK. Download the latest release to train with live form checks.';
+        message = 'Live camera tracking requires the Android APK. Download the latest release to train with live form checks.';
       } else if (e is PlatformException) {
         message = e.message ?? e.code;
       } else {
@@ -150,6 +155,7 @@ class FramingScreenState extends State<FramingScreen> {
       _isCameraReady = false;
       _lastFrame = null;
       _noFramesDetected = false;
+      _plankHoldStartMs = null;
     });
     _cancelPoseSubscription();
     await _cameraController.stopCamera();
@@ -157,7 +163,9 @@ class FramingScreenState extends State<FramingScreen> {
   }
 
   void _startBattleCountdown() {
+    if (_handedOffToBattle) return;
     _handedOffToBattle = true;
+    _plankHoldStartMs = null;
     _cancelFrameWatchdog();
     _cancelPoseSubscription();
     // Enqueue stopCamera on the FIFO MethodChannel BEFORE BattleActiveScreen starts its camera,
@@ -168,6 +176,8 @@ class FramingScreenState extends State<FramingScreen> {
         builder: (_) => BattleActiveScreen(
           isBattle: widget.isBattle,
           initialLensFacing: _lensFacing,
+          initialCountdownSeconds: _countdownSeconds,
+          serverMatchId: widget.serverMatchId,
         ),
       ),
     );
@@ -185,10 +195,12 @@ class FramingScreenState extends State<FramingScreen> {
       return (pt != null && pt.length >= 4) ? pt[3] : 0.0;
     }
 
-    final minLeft =
-        keys.map((k) => getConf('LEFT', k)).reduce((a, b) => a < b ? a : b);
-    final minRight =
-        keys.map((k) => getConf('RIGHT', k)).reduce((a, b) => a < b ? a : b);
+    final minLeft = keys
+        .map((k) => getConf('LEFT', k))
+        .reduce((a, b) => a < b ? a : b);
+    final minRight = keys
+        .map((k) => getConf('RIGHT', k))
+        .reduce((a, b) => a < b ? a : b);
     final isRight = minRight >= minLeft;
     final activePrefix = isRight ? 'RIGHT' : 'LEFT';
     final activeMinConf = isRight ? minRight : minLeft;
@@ -207,8 +219,7 @@ class FramingScreenState extends State<FramingScreen> {
     final allInBounds =
         inBounds(shoulder) && inBounds(wrist) && inBounds(ankle);
     final isProne = (shoulder != null && ankle != null)
-        ? (shoulder[0] - ankle[0]).abs() >
-            (shoulder[1] - ankle[1]).abs() * 0.8
+        ? (shoulder[0] - ankle[0]).abs() > (shoulder[1] - ankle[1]).abs() * 0.8
         : false;
 
     setState(() {
@@ -218,6 +229,15 @@ class FramingScreenState extends State<FramingScreen> {
       _sideOnOrientation = isProne;
       _lightingPassed = activeMinConf >= 0.60;
     });
+
+    if (_autoStartEnabled && _isReady && !_handedOffToBattle) {
+      _plankHoldStartMs ??= frame.timestampMs;
+      if (frame.timestampMs - _plankHoldStartMs! >= 2000) {
+        _startBattleCountdown();
+      }
+    } else {
+      _plankHoldStartMs = null;
+    }
   }
 
   @visibleForTesting
@@ -236,8 +256,7 @@ class FramingScreenState extends State<FramingScreen> {
     });
   }
 
-  bool get _isReady =>
-      _bodyInFrame && _sideOnOrientation && _lightingPassed;
+  bool get _isReady => _bodyInFrame && _sideOnOrientation && _lightingPassed;
 
   @override
   void dispose() {
@@ -259,251 +278,326 @@ class FramingScreenState extends State<FramingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Back & GET READY label (Page 4 of PDF)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'GET READY',
-                    style: AppTypography.trackedLabel(
-                      color: AppColors.volt,
-                      fontSize: 12,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Text(
-                      'CANCEL',
-                      style: AppTypography.telemetryCode(
-                        color: AppColors.textMuted,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Prop your phone side-\non',
-                style: AppTypography.heroTitle(color: Colors.white).copyWith(
-                  fontSize: 36,
-                  height: 1.12,
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Dashed Volt Lime Camera Preview Box (Page 4 of PDF)
               Expanded(
-                child: CustomPaint(
-                  foregroundPainter: _DashedVoltBorderPainter(
-                    color: AppColors.volt,
-                    radius: 22,
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: Container(
-                      width: double.infinity,
-                      color: AppColors.surface,
-                      child: Stack(
-                        fit: StackFit.expand,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Header + 3 framing checks need ~270px at normal font.
+                    // The preview fills the rest (min 180px); on compact phones
+                    // or large font scales this top section scrolls instead
+                    // of overflowing, while the controls below stay pinned.
+                    final previewHeight = (constraints.maxHeight - 270).clamp(
+                      180.0,
+                      560.0,
+                    );
+                    return SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (_isCameraReady &&
-                              _cameraController.textureId != null)
-                            Texture(textureId: _cameraController.textureId!),
-                          if (_lastFrame != null)
-                            CustomPaint(
-                              painter: SkeletonOverlayPainter(
-                                landmarks: _lastFrame!.landmarks,
-                                imageWidth: _lastFrame!.imageWidth,
-                                imageHeight: _lastFrame!.imageHeight,
-                                isFrontCamera: _lensFacing == 'front',
+                          // Top Back & GET READY label (Page 4 of PDF)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'GET READY',
+                                style: AppTypography.trackedLabel(
+                                  color: AppColors.volt,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                          if (!_isCameraReady)
-                            Center(
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 24),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _cameraError ??
-                                          'Camera preview: whole body inside the\nguide, seen from the side',
-                                      textAlign: TextAlign.center,
-                                      style: AppTypography.body(
-                                        color: _cameraError != null
-                                            ? AppColors.coralFix
-                                            : AppColors.textSecondary,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    if (_cameraError != null) ...[
-                                      const SizedBox(height: 12),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        alignment: WrapAlignment.center,
-                                        children: [
-                                          TextButton(
-                                            onPressed: _startCalibration,
-                                            child: Text(
-                                              'RETRY CAMERA',
-                                              style: AppTypography.telemetryCode(
-                                                color: AppColors.volt,
-                                                fontSize: 12,
+                              GestureDetector(
+                                onTap: () => Navigator.of(context).pop(),
+                                child: Text(
+                                  'CANCEL',
+                                  style: AppTypography.telemetryCode(
+                                    color: AppColors.textMuted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Prop your phone side-\non',
+                            style: AppTypography.heroTitle(color: Colors.white)
+                                .copyWith(fontSize: 36, height: 1.12),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // Dashed Volt Lime Camera Preview Box (Page 4 of PDF)
+                          SizedBox(
+                            height: previewHeight,
+                            child: CustomPaint(
+                              foregroundPainter: _DashedVoltBorderPainter(
+                                color: AppColors.volt,
+                                radius: 22,
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(22),
+                                child: Container(
+                                  width: double.infinity,
+                                  color: AppColors.surface,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (_isCameraReady &&
+                                          _cameraController.textureId != null)
+                                        Texture(
+                                          textureId:
+                                              _cameraController.textureId!,
+                                        ),
+                                      if (_lastFrame != null)
+                                        CustomPaint(
+                                          painter: SkeletonOverlayPainter(
+                                            landmarks: _lastFrame!.landmarks,
+                                            imageWidth: _lastFrame!.imageWidth,
+                                            imageHeight:
+                                                _lastFrame!.imageHeight,
+                                            isFrontCamera:
+                                                _lensFacing == 'front',
+                                          ),
+                                        ),
+                                      if (!_isCameraReady)
+                                        Center(
+                                          child: SingleChildScrollView(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 24,
+                                            ),
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  _cameraError ?? 'Camera preview: whole body inside the\nguide, seen from the side',
+                                                  textAlign: TextAlign.center,
+                                                  style: AppTypography.body(
+                                                    color: _cameraError != null
+                                                        ? AppColors.coralFix
+                                                        : AppColors
+                                                              .textSecondary,
+                                                    fontSize: 14,
+                                                  ),
+                                                ),
+                                                if (_cameraError != null) ...[
+                                                  const SizedBox(height: 8),
+                                                  Wrap(
+                                                    spacing: 8,
+                                                    runSpacing: 4,
+                                                    alignment:
+                                                        WrapAlignment.center,
+                                                    children: [
+                                                      TextButton(
+                                                        onPressed:
+                                                            _startCalibration,
+                                                        child: Text(
+                                                          'RETRY CAMERA',
+                                                          style:
+                                                              AppTypography.telemetryCode(
+                                                                color: AppColors
+                                                                    .volt,
+                                                                fontSize: 12,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      if (_permissionPermanentlyDenied)
+                                                        TextButton(
+                                                          onPressed:
+                                                              openAppSettings,
+                                                          child: Text(
+                                                            'OPEN SETTINGS',
+                                                            style:
+                                                                AppTypography.telemetryCode(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  fontSize: 12,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      if (_isCameraReady &&
+                                          _noFramesDetected &&
+                                          _lastFrame == null)
+                                        Center(
+                                          child: SingleChildScrollView(
+                                            child: Container(
+                                              margin:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 20,
+                                                  ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 16,
+                                                    vertical: 10,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.background
+                                                    .withValues(alpha: 0.84),
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color: AppColors.coralFix
+                                                      .withValues(alpha: 0.6),
+                                                ),
+                                              ),
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    'No camera frames yet — tap Retry or Flip',
+                                                    textAlign: TextAlign.center,
+                                                    style: AppTypography.body(
+                                                      color: AppColors.coralFix,
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  TextButton(
+                                                    onPressed:
+                                                        _startCalibration,
+                                                    child: Text(
+                                                      'RETRY CAMERA',
+                                                      style:
+                                                          AppTypography.telemetryCode(
+                                                            color:
+                                                                AppColors.volt,
+                                                            fontSize: 12,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
                                           ),
-                                          if (_permissionPermanentlyDenied)
-                                            TextButton(
-                                              onPressed: openAppSettings,
-                                              child: Text(
-                                                'OPEN SETTINGS',
-                                                style: AppTypography.telemetryCode(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                ),
-                                              ),
+                                        ),
+                                      if (_lastFrame != null)
+                                        Positioned(
+                                          top: 10,
+                                          left: 10,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 5,
                                             ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          if (_isCameraReady &&
-                              _noFramesDetected &&
-                              _lastFrame == null)
-                            Center(
-                              child: Container(
-                                margin:
-                                    const EdgeInsets.symmetric(horizontal: 20),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.background
-                                      .withValues(alpha: 0.84),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: AppColors.coralFix
-                                        .withValues(alpha: 0.6),
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      'No camera frames yet — tap Retry or Flip',
-                                      textAlign: TextAlign.center,
-                                      style: AppTypography.body(
-                                        color: AppColors.coralFix,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    TextButton(
-                                      onPressed: _startCalibration,
-                                      child: Text(
-                                        'RETRY CAMERA',
-                                        style: AppTypography.telemetryCode(
-                                          color: AppColors.volt,
-                                          fontSize: 12,
+                                            decoration: BoxDecoration(
+                                              color: AppColors.background
+                                                  .withValues(alpha: 0.72),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  width: 7,
+                                                  height: 7,
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                        color: AppColors.volt,
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  'LIVE · ${_lastFrame!.inferenceMs}ms',
+                                                  style:
+                                                      AppTypography.telemetryCode(
+                                                        color: AppColors.volt,
+                                                        fontSize: 11,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      Positioned(
+                                        top: 10,
+                                        right: 10,
+                                        child: Tooltip(
+                                          message: 'Flip camera',
+                                          child: Material(
+                                            color: AppColors.background
+                                                .withValues(alpha: 0.72),
+                                            shape: const CircleBorder(),
+                                            child: IconButton(
+                                              icon: const Icon(
+                                                Icons.cameraswitch_rounded,
+                                                color: AppColors.volt,
+                                                size: 20,
+                                              ),
+                                              onPressed: _toggleCameraLens,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          if (_lastFrame != null)
-                            Positioned(
-                              top: 10,
-                              left: 10,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.background
-                                      .withValues(alpha: 0.72),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: const BoxDecoration(
-                                        color: AppColors.volt,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'LIVE · ${_lastFrame!.inferenceMs}ms',
-                                      style: AppTypography.telemetryCode(
-                                        color: AppColors.volt,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            top: 10,
-                            right: 10,
-                            child: Tooltip(
-                              message: 'Flip camera',
-                              child: Material(
-                                color: AppColors.background.withValues(alpha: 0.72),
-                                shape: const CircleBorder(),
-                                child: IconButton(
-                                  icon: const Icon(
-                                    Icons.cameraswitch_rounded,
-                                    color: AppColors.volt,
-                                    size: 20,
+                                    ],
                                   ),
-                                  onPressed: _toggleCameraLens,
                                 ),
                               ),
                             ),
                           ),
+
+                          const SizedBox(height: 12),
+
+                          // 3 Framing Check Rows (Page 4 of PDF: Whole body visible, Side-on view, Lighting)
+                          _buildFramingStatusPill(
+                            label: 'Whole body visible',
+                            passed: _bodyInFrame,
+                            fixText: 'FIX: step back',
+                          ),
+                          const SizedBox(height: 8),
+                          _buildFramingStatusPill(
+                            label: 'Side-on view',
+                            passed: _sideOnOrientation,
+                            fixText: 'FIX: rotate 90°',
+                          ),
+                          const SizedBox(height: 8),
+                          _buildFramingStatusPill(
+                            label: 'Lighting',
+                            passed: _lightingPassed,
+                            fixText: 'FIX: brighter light',
+                          ),
                         ],
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
 
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
 
-              // 3 Framing Check Rows (Page 4 of PDF: Whole body visible, Side-on view, Lighting)
-              _buildFramingStatusPill(
-                label: 'Whole body visible',
-                passed: _bodyInFrame,
-                fixText: 'FIX: step back',
-              ),
-              const SizedBox(height: 10),
-              _buildFramingStatusPill(
-                label: 'Side-on view',
-                passed: _sideOnOrientation,
-                fixText: 'FIX: rotate 90°',
-              ),
-              const SizedBox(height: 10),
-              _buildFramingStatusPill(
-                label: 'Lighting',
-                passed: _lightingPassed,
-                fixText: 'FIX: brighter light',
+              // Pinned controls: always visible without scrolling, even on
+              // compact phones / large font scales.
+              // Compact Walk-Back Countdown Selector (3s/5s/8s) + Hands-Free Plank Auto-Start Toggle
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final secs in const [3, 5, 8])
+                    _buildSelectorChip(
+                      label: '${secs}s',
+                      selected: _countdownSeconds == secs,
+                      onTap: () => setState(() => _countdownSeconds = secs),
+                    ),
+                  _buildSelectorChip(
+                    label: 'AUTO-START',
+                    selected: _autoStartEnabled,
+                    onTap: () {
+                      setState(() {
+                        _autoStartEnabled = !_autoStartEnabled;
+                        _plankHoldStartMs = null;
+                      });
+                    },
+                  ),
+                ],
               ),
 
-              const SizedBox(height: 22),
+              const SizedBox(height: 14),
 
               // START COUNTDOWN Button (Page 4 of PDF)
               PushGardButton(
@@ -532,6 +626,38 @@ class FramingScreenState extends State<FramingScreen> {
     );
   }
 
+  Widget _buildSelectorChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.volt.withValues(alpha: 0.16)
+              : AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? AppColors.volt
+                : Colors.white.withValues(alpha: 0.12),
+            width: 1.2,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.telemetryCode(
+            color: selected ? AppColors.volt : AppColors.textSecondary,
+            fontSize: 11,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFramingStatusPill({
     required String label,
     required bool passed,
@@ -550,10 +676,7 @@ class FramingScreenState extends State<FramingScreen> {
           Expanded(
             child: Text(
               label,
-              style: AppTypography.body(
-                color: Colors.white,
-                fontSize: 15,
-              ),
+              style: AppTypography.body(color: Colors.white, fontSize: 15),
             ),
           ),
           const SizedBox(width: 8),

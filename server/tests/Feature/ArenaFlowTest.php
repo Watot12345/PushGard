@@ -246,4 +246,51 @@ class ArenaFlowTest extends TestCase
         $this->assertSame('facebook', $fbRes->json('player.provider'));
         $this->assertStringStartsWith('META_', $fbRes->json('player.handle'));
     }
+
+    public function test_player_can_create_match_with_invite_code_and_rival_can_join_by_code(): void
+    {
+        $playerA = User::factory()->create(['handle' => 'HOST_TITAN']);
+        $playerB = User::factory()->create(['handle' => 'RIVAL_SPARK']);
+        $playerC = User::factory()->create(['handle' => 'THIRD_WHEEL']);
+
+        $tokenA = $playerA->createToken('test-a')->plainTextToken;
+        $tokenB = $playerB->createToken('test-b')->plainTextToken;
+        $tokenC = $playerC->createToken('test-c')->plainTextToken;
+
+        // 1. Player A creates an open match and receives an invite code PG-XXXX
+        $createRes = $this->withToken($tokenA)
+            ->postJson('/api/matches')
+            ->assertCreated();
+
+        $code = $createRes->json('match.invite_code');
+        $this->assertIsString($code);
+        $this->assertMatchesRegularExpression('/^PG-[A-Z0-9]{4}$/', $code);
+
+        // 2. Self-join by Player A returns 422
+        $this->withToken($tokenA)
+            ->postJson('/api/matches/join', ['invite_code' => $code])
+            ->assertStatus(422);
+
+        // 3. Unknown invite code returns 404
+        $this->app['auth']->forgetGuards();
+        $this->withToken($tokenB)
+            ->postJson('/api/matches/join', ['invite_code' => 'PG-ZZZZ'])
+            ->assertStatus(404);
+
+        // 4. Player B joins by invite code -> 200 OK, assigns player_b_id = Player B
+        $joinRes = $this->withToken($tokenB)
+            ->postJson('/api/matches/join', ['invite_code' => $code])
+            ->assertOk();
+
+        $this->assertSame($createRes->json('match.id'), $joinRes->json('match.id'));
+        $this->assertSame($code, $joinRes->json('match.invite_code'));
+        $this->assertSame($playerB->id, $joinRes->json('match.player_b_id'));
+        $this->assertSame('active', $joinRes->json('match.status'));
+
+        // 5. Third player attempting to join an already-claimed match returns 422
+        $this->app['auth']->forgetGuards();
+        $this->withToken($tokenC)
+            ->postJson('/api/matches/join', ['invite_code' => strtolower(" {$code} ")])
+            ->assertStatus(422);
+    }
 }

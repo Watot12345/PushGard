@@ -11,6 +11,7 @@ class GameMatch extends Model
     protected $table = 'game_matches';
 
     protected $fillable = [
+        'invite_code',
         'player_a_id',
         'player_b_id',
         'status',

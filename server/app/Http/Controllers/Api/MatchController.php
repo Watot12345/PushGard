@@ -36,6 +36,7 @@ class MatchController extends Controller
 
                 return [
                     'id' => $match->id,
+                    'invite_code' => $match->invite_code,
                     'status' => $match->status,
                     'player_a' => [
                         'id' => $match->playerA->id,
@@ -82,6 +83,7 @@ class MatchController extends Controller
         }
 
         $match = GameMatch::create([
+            'invite_code' => $this->generateUniqueInviteCode(),
             'player_a_id' => $user->id,
             'player_b_id' => $validated['opponent_id'] ?? null,
             'status' => isset($validated['opponent_id']) ? 'active' : 'open',
@@ -91,12 +93,77 @@ class MatchController extends Controller
         return response()->json([
             'match' => [
                 'id' => $match->id,
+                'invite_code' => $match->invite_code,
                 'status' => $match->status,
                 'player_a_id' => $match->player_a_id,
                 'player_b_id' => $match->player_b_id,
                 'expires_at' => $match->expires_at->toIso8601String(),
             ],
         ], 201);
+    }
+
+    public function joinByCode(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'invite_code' => ['required', 'string', 'max:32'],
+        ]);
+
+        $code = strtoupper(trim($validated['invite_code']));
+
+        /** @var GameMatch|null $match */
+        $match = GameMatch::where('invite_code', $code)->first();
+        if (!$match) {
+            return response()->json(['message' => 'Invite code not found.'], 404);
+        }
+
+        if ($match->player_a_id === $user->id) {
+            return response()->json(['message' => 'Cannot join your own match.'], 422);
+        }
+
+        if ($match->status === 'completed' || $match->expires_at->isPast()) {
+            return response()->json(['message' => 'Match is no longer open for joining.'], 422);
+        }
+
+        if ($match->player_b_id !== null && $match->player_b_id !== $user->id) {
+            return response()->json(['message' => 'Match already has an opponent.'], 422);
+        }
+
+        if ($match->player_b_id === null) {
+            $match->update([
+                'player_b_id' => $user->id,
+                'status' => 'active',
+            ]);
+        }
+
+        return response()->json([
+            'match' => [
+                'id' => $match->id,
+                'invite_code' => $match->invite_code,
+                'status' => $match->status,
+                'player_a_id' => $match->player_a_id,
+                'player_b_id' => $match->player_b_id,
+                'expires_at' => $match->expires_at->toIso8601String(),
+            ],
+        ]);
+    }
+
+    private function generateUniqueInviteCode(): string
+    {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $maxIndex = strlen($alphabet) - 1;
+
+        do {
+            $suffix = '';
+            for ($i = 0; $i < 4; $i++) {
+                $suffix .= $alphabet[random_int(0, $maxIndex)];
+            }
+            $code = 'PG-' . $suffix;
+        } while (GameMatch::where('invite_code', $code)->exists());
+
+        return $code;
     }
 
     public function start(Request $request, GameMatch $match): JsonResponse

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/state/player_session_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -250,14 +251,87 @@ class _AttemptSummaryScreenState extends State<AttemptSummaryScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 16),
+
+                  // 4. Compact FORM BREAKDOWN Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          'FORM BREAKDOWN',
+                          style: AppTypography.trackedLabel(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            _buildFormMetric(
+                              label: 'Shallow',
+                              value: '${widget.shallowReps}',
+                              valueColor: widget.shallowReps > 0
+                                  ? AppColors.coralFix
+                                  : Colors.white,
+                            ),
+                            _buildFormMetric(
+                              label: 'No Lockout',
+                              value: '${widget.noLockoutReps}',
+                              valueColor: widget.noLockoutReps > 0
+                                  ? AppColors.coralFix
+                                  : Colors.white,
+                            ),
+                            _buildFormMetric(
+                              label: 'Hip Sag',
+                              value: '${widget.bodyLineReps}',
+                              valueColor: widget.bodyLineReps > 0
+                                  ? AppColors.coralFix
+                                  : Colors.white,
+                            ),
+                            _buildFormMetric(
+                              label: 'Best Streak',
+                              value: '${widget.maxComboStreak}',
+                              valueColor: AppColors.volt,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
 
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
 
-              // 4. REMATCH (Volt Lime) & BACK HOME (Dark Slate) Buttons (Page 6 of PDF)
+              // 5. SHARE RESULT, REMATCH (Volt Lime) & BACK HOME (Dark Slate) Buttons
               Column(
                 children: [
+                  PushGardButton(
+                    text: 'SHARE RESULT',
+                    variant: ButtonVariant.secondary,
+                    height: 52,
+                    onPressed: () async {
+                      final summary =
+                          'PushGard · $headline · ${widget.validReps} clean reps · Best streak ${widget.maxComboStreak} · EGO ${_formatNumber(_newEgo)}';
+                      await Clipboard.setData(ClipboardData(text: summary));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Result copied to clipboard'),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   PushGardButton(
                     text: 'REMATCH',
                     variant: ButtonVariant.primary,
@@ -285,6 +359,36 @@ class _AttemptSummaryScreenState extends State<AttemptSummaryScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildFormMetric({
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: AppTypography.heroTitle(color: valueColor).copyWith(
+              fontSize: 24,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.body(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
+        ],
       ),
     );
   }
